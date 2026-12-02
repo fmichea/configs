@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Stand-in for the gh CLI in tests, driven by files in $FAKE_GH_STATE.
 
-- `repo view` and `pr view` print repo.json and pr.json.
+- `repo view` and `pr view` print repo.json and pr.json. After a `pr view`, pr-next.json,
+  when present, replaces pr.json.
 - `pr checks` exits with the code in checks-exit.
 - `pr merge` marks pr.json as merged.
 - `pr create` prints $FAKE_GH_PR_URL.
@@ -27,6 +28,13 @@ def mark_merged(state: Path) -> None:
     (state / "pr.json").write_text(json.dumps({**pr, "state": "MERGED"}))
 
 
+def advance_pr(state: Path) -> None:
+    """Replace pr.json with pr-next.json, if a test queued one."""
+    next_pr = state / "pr-next.json"
+    if next_pr.exists():
+        next_pr.replace(state / "pr.json")
+
+
 def main() -> None:
     """Answer the gh subcommand given on the command line."""
     state = Path(os.environ["FAKE_GH_STATE"])
@@ -37,6 +45,7 @@ def main() -> None:
         print((state / "repo.json").read_text())
     elif subcommand == ["pr", "view"]:
         print((state / "pr.json").read_text())
+        advance_pr(state)
     elif subcommand == ["pr", "checks"]:
         print("ci/jenkins/tests\tfail")
         sys.exit(int((state / "checks-exit").read_text()))
