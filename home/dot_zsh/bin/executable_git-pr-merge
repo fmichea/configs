@@ -2,18 +2,27 @@
 """git pr-merge [<branch>] [--merge]: merge a PR once its checks pass.
 
 Waits for the checks of the branch's open pull request (the current branch by
-default) and refuses if one fails. A pull request with no checks reported is
-merged right away. Squash-merges unless given --merge, deletes the remote and
-local branch, and removes the branch's worktree with `git wt-cleanup`.
+default) and refuses if one fails. A pull request opened less than a minute ago
+is given the rest of that minute for its checks to start; one with no checks
+reported after that is merged right away. Squash-merges unless given --merge,
+deletes the remote and local branch, and removes the branch's worktree with
+`git wt-cleanup`.
 """
 
 import argparse
 import json
+import os
 import subprocess
 import sys
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 
 REMOTE = "origin"
+
+# CI reports its first status some seconds after a pull request opens; until then
+# the pull request looks like it has no checks at all.
+MIN_AGE_SECONDS = int(os.environ.get("GIT_PR_MERGE_MIN_AGE_SECONDS", "60"))
 
 
 class Refusal(Exception):
@@ -72,11 +81,23 @@ def linked_worktree(branch: str, root: Path) -> Path | None:
 
 def open_pr(branch: str) -> dict:
     """Return the PR of branch with its head and checks; refuse unless open."""
-    fields = "number,state,headRefOid,statusCheckRollup"
+    fields = "number,state,headRefOid,statusCheckRollup,createdAt"
     pr = json.loads(run("gh", "pr", "view", branch, "--json", fields))
     if pr["state"] != "OPEN":
         raise Refusal(f"the pull request of {branch} is {pr['state'].lower()}, not open")
     return pr
+
+
+def wait_until_old_enough(pr: dict) -> bool:
+    """Sleep until the PR is MIN_AGE_SECONDS old; return whether it slept."""
+    created_at = datetime.fromisoformat(pr["createdAt"])
+    age = (datetime.now(UTC) - created_at).total_seconds()
+    remaining = MIN_AGE_SECONDS - age
+    if remaining <= 0:
+        return False
+    print(f"#{pr['number']} opened {age:.0f}s ago; waiting {remaining:.0f}s for checks to start")
+    time.sleep(remaining)
+    return True
 
 
 def wait_for_checks(pr: dict) -> None:
@@ -144,6 +165,8 @@ def merge_branch(branch: str | None, method: str) -> None:
     root = main_checkout()
     branch = branch or current_branch()
     pr = open_pr(branch)
+    if wait_until_old_enough(pr):
+        pr = open_pr(branch)
     wait_for_checks(pr)
     worktree = linked_worktree(branch, root)
     merge(pr, method, cwd=worktree or root)

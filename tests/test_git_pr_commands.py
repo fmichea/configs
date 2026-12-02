@@ -233,6 +233,30 @@ def test_pr_merge_without_checks_merges_with_note(pr_merge, git, gh, topic_workt
     assert gh.calls("pr", "merge")
 
 
+def test_pr_merge_of_new_pr_waits_for_checks_to_start(pr_merge, git, env, gh, topic_worktree):
+    env["GIT_PR_MERGE_MIN_AGE_SECONDS"] = "1"
+    gh.set_pr(git(topic_worktree, "rev-parse", "HEAD"), checks=False)
+    gh.start_checks_on_next_view()
+    gh.fail_checks()
+
+    result = pr_merge("feat/topic")
+
+    assert result.returncode != 0
+    assert "ci/jenkins/tests" in result.stderr
+    assert not gh.calls("pr", "merge")
+
+
+def test_pr_merge_of_old_pr_without_checks_merges_at_once(pr_merge, git, env, gh, topic_worktree):
+    env["GIT_PR_MERGE_MIN_AGE_SECONDS"] = "60"
+    gh.set_pr(git(topic_worktree, "rev-parse", "HEAD"), checks=False, opened_seconds_ago=3600)
+
+    result = pr_merge("feat/topic")
+
+    assert result.returncode == 0, result.stderr
+    assert "for checks to start" not in result.stdout
+    assert gh.calls("pr", "merge")
+
+
 def test_pr_merge_refuses_when_checks_fail(pr_merge, gh, topic_worktree):
     gh.fail_checks()
 

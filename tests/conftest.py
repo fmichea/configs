@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -29,15 +30,33 @@ class FakeGh:
         repo = {"isPrivate": private, "owner": {"login": owner}}
         (self.state / "repo.json").write_text(json.dumps(repo))
 
-    def set_pr(self, head: str, state: str = "OPEN", checks: bool = True) -> None:
-        rollup = [{"context": "ci/jenkins/tests", "state": "PENDING"}] if checks else []
+    def set_pr(
+        self,
+        head: str,
+        state: str = "OPEN",
+        checks: bool = True,
+        opened_seconds_ago: int = 0,
+    ) -> None:
+        opened = datetime.now(UTC) - timedelta(seconds=opened_seconds_ago)
         pr = {
             "number": 7,
             "state": state,
             "headRefOid": head,
-            "statusCheckRollup": rollup,
+            "statusCheckRollup": self._rollup(checks),
+            "createdAt": opened.strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
         (self.state / "pr.json").write_text(json.dumps(pr))
+
+    def start_checks_on_next_view(self) -> None:
+        """Report checks from the second `pr view` on, as CI does once it starts."""
+        pr = json.loads((self.state / "pr.json").read_text())
+        pr_with_checks = {**pr, "statusCheckRollup": self._rollup(True)}
+        (self.state / "pr-next.json").write_text(json.dumps(pr_with_checks))
+
+    @staticmethod
+    def _rollup(checks: bool) -> list[dict]:
+        """The statusCheckRollup of a PR with one pending check, or with none."""
+        return [{"context": "ci/jenkins/tests", "state": "PENDING"}] if checks else []
 
     def set_pr_state(self, state: str) -> None:
         pr = json.loads((self.state / "pr.json").read_text())
@@ -78,6 +97,8 @@ def env(tmp_path, gh) -> dict:
         "GIT_COMMITTER_EMAIL": "test@example.com",
         "FAKE_GH_STATE": str(gh.state),
         "FAKE_GH_PR_URL": gh.pr_url,
+        # Test PRs are opened just now; git pr-merge would otherwise wait a minute.
+        "GIT_PR_MERGE_MIN_AGE_SECONDS": "0",
     }
 
 
