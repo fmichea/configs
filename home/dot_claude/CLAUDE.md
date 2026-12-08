@@ -26,8 +26,9 @@ Each project, or each component of a monorepo (`backend/`, `frontend/`), has a `
 - `tools/run-lint.sh`: lint and check formatting without changing files; its header says how to fix.
 - `tools/startup-script.sh <component>`: start a long-running part of the project (API, worker, dev server).
 - `tools/dev-script.sh <task>`: one-off development tasks (migrate, shell, code generation).
+- `tools/data-fetch.sh`: fetch the pinned data the project keeps out of git (models, datasets) into the checkout, from an rclone remote named `rustfs`. It only fetches what is pinned; bumping a pin is another script's job.
 
-Each script is bash, changes to the project root itself so it runs from anywhere, and fails on the first error. Add a script when the project needs it; don't add empty ones. The project's CLAUDE.md lists them, and CI calls them instead of the tools behind them: the shared Jenkins test jobs run `dependencies-install.sh devel`, `run-tests.sh` and `run-lint.sh`.
+Each script is bash, changes to the project root itself so it runs from anywhere, and fails on the first error. Add a script when the project needs it; don't add empty ones. The project's CLAUDE.md lists them, and CI calls them instead of the tools behind them: the shared Jenkins test jobs run `dependencies-install.sh devel`, `run-tests.sh` and `run-lint.sh`, and the image build and test jobs run `data-fetch.sh` when the project has one.
 
 ## Verification
 
